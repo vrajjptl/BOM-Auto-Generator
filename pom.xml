@@ -7,7 +7,7 @@
     <groupId>com.excelviewer</groupId>
     <artifactId>tag-list-bom-generator</artifactId>
     <version>9.0.0</version>
-    <name>TAG LIST AND BOM AUTO-GENERATOR</name>
+    <name>AUTO-DOK</name>
     <description>Desktop workspace for automated tag list generation, BOM consolidation, and Design Qualification export</description>
 
     <properties>
@@ -15,8 +15,8 @@
         <maven.compiler.release>17</maven.compiler.release>
         <javafx.version>21.0.4</javafx.version>
         <poi.version>5.3.0</poi.version>
-        <app.name>TagListBOMGenerator</app.name>
-        <app.displayName>Tag List and BOM Auto-Generator</app.displayName>
+        <app.name>AUTO-DOK</app.name>
+        <app.displayName>AUTO-DOK</app.displayName>
         <app.version>1.0.0</app.version>
         <app.vendor>VS Design Solutions</app.vendor>
     </properties>

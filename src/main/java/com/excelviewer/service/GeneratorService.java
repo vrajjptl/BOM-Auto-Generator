@@ -15,8 +15,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class GeneratorService {
 
@@ -106,6 +108,9 @@ public final class GeneratorService {
 
     private static List<BomItem> buildBomFromMaster(List<TagRecord> tags, File bomMasterFile) throws IOException {
         Map<String, QualificationRow> master = new MasterQualificationReader().read(bomMasterFile);
+        if (isWideBom(master)) {
+            return buildWideBom(tags, master);
+        }
         List<TagRecord> sourced = new ArrayList<>();
         for (TagRecord record : tags) {
             if (!record.found()) {
@@ -134,6 +139,101 @@ public final class GeneratorService {
             ));
         }
         return buildBom(sourced);
+    }
+
+    /**
+     * One Master BOM row becomes up to eight BOM lines: IO module, marshalling TB,
+     * barrier/relay, field TB, field component, and three mounting parts.
+     */
+    private static final List<BomSlot> WIDE_BOM_SLOTS = List.of(
+            new BomSlot("Signal Type/IO Module", "IO Module Make", "IO Module Model", null),
+            new BomSlot("TB Model", "TB Make", "TB Model", "TB Count"),
+            new BomSlot("Barrier/Relay", "Barrier Make", "Barrier Model", null),
+            new BomSlot("Field TB Model", "Field TB Make", "Field TB Model", "Field TB count"),
+            new BomSlot("Field Component Type", "Field component Make", "Field component Model", null),
+            new BomSlot("Mounting Component 1 Type", "Mounting Component 1 Make", "Mounting Component 1 Model", null),
+            new BomSlot("Mounting Component 2 Type", "Mounting Component 2 MOC", "Mounting Component 2 MOC", null),
+            new BomSlot("Mounting Component 3 Type", "Mounting Component 3 MOC", "Mounting Component 3 MOC", null)
+    );
+
+    private static boolean isWideBom(Map<String, QualificationRow> master) {
+        for (QualificationRow row : master.values()) {
+            for (String header : row.headers()) {
+                String key = headerKey(header);
+                if (key.equals(headerKey("TB Count"))
+                        || key.equals(headerKey("Signal Type/IO Module"))
+                        || key.equals(headerKey("Mounting Component 1 Type"))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static List<BomItem> buildWideBom(List<TagRecord> tags, Map<String, QualificationRow> master) {
+        Map<String, BomAccumulator> groups = new LinkedHashMap<>();
+        Set<String> seenTags = new LinkedHashSet<>();
+        for (TagRecord record : tags) {
+            String tagKey = TextNormalizer.normalizeKey(record.generatedTag());
+            if (!seenTags.add(tagKey)) {
+                continue;
+            }
+            QualificationRow masterRow = master.get(tagKey);
+            if (masterRow == null) {
+                continue;
+            }
+            for (BomSlot slot : WIDE_BOM_SLOTS) {
+                String component = meaningful(headerValue(masterRow, slot.componentHeader));
+                String make = meaningful(headerValue(masterRow, slot.makeHeader));
+                String model = meaningful(headerValue(masterRow, slot.modelHeader));
+                if (component.isEmpty() && make.isEmpty() && model.isEmpty()) {
+                    continue;
+                }
+                int quantity = slot.quantityHeader == null
+                        ? 1
+                        : parseCount(headerValue(masterRow, slot.quantityHeader));
+                accumulate(groups, component, make, model, quantity);
+            }
+        }
+        return toBomItems(groups);
+    }
+
+    private static String headerValue(QualificationRow row, String headerName) {
+        String wanted = headerKey(headerName);
+        List<String> headers = row.headers();
+        for (int i = 0; i < headers.size(); i++) {
+            if (headerKey(headers.get(i)).equals(wanted)) {
+                return row.valueAt(i);
+            }
+        }
+        return "";
+    }
+
+    private static String headerKey(String value) {
+        return TextNormalizer.normalizeKey(value).replace(" ", "");
+    }
+
+    private static String meaningful(String value) {
+        String text = TextNormalizer.cellText(value);
+        String key = TextNormalizer.normalizeKey(text);
+        if (key.isEmpty() || key.equals("NA") || key.equals("N/A") || key.equals("-")
+                || key.equals("NIL") || key.equals("NONE") || key.equals("NULL")) {
+            return "";
+        }
+        return text;
+    }
+
+    private static int parseCount(String raw) {
+        String value = meaningful(raw);
+        if (value.isEmpty()) {
+            return 1;
+        }
+        try {
+            int quantity = (int) Math.round(Double.parseDouble(value.replace(",", "")));
+            return Math.max(quantity, 0);
+        } catch (NumberFormatException ex) {
+            return 1;
+        }
     }
 
     private static String[] bomFields(QualificationRow row) {
@@ -195,21 +295,32 @@ public final class GeneratorService {
             if (component.isEmpty() && make.isEmpty() && model.isEmpty()) {
                 continue;
             }
-            String key = TextNormalizer.normalizeKey(component)
-                    + "|" + TextNormalizer.normalizeKey(make)
-                    + "|" + TextNormalizer.normalizeKey(model);
-            BomAccumulator group = groups.get(key);
-            if (group == null) {
-                group = new BomAccumulator(
-                        blankLabel(component),
-                        blankLabel(make),
-                        blankLabel(model)
-                );
-                groups.put(key, group);
-            }
-            group.quantity++;
+            accumulate(groups, component, make, model, 1);
         }
+        return toBomItems(groups);
+    }
 
+    private static void accumulate(Map<String, BomAccumulator> groups, String component, String make,
+                                   String model, int quantity) {
+        if (quantity <= 0 || (component.isEmpty() && make.isEmpty() && model.isEmpty())) {
+            return;
+        }
+        String key = TextNormalizer.normalizeKey(component)
+                + "|" + TextNormalizer.normalizeKey(make)
+                + "|" + TextNormalizer.normalizeKey(model);
+        BomAccumulator group = groups.get(key);
+        if (group == null) {
+            group = new BomAccumulator(
+                    blankLabel(component),
+                    blankLabel(make),
+                    blankLabel(model)
+            );
+            groups.put(key, group);
+        }
+        group.quantity += quantity;
+    }
+
+    private static List<BomItem> toBomItems(Map<String, BomAccumulator> groups) {
         List<BomAccumulator> sorted = new ArrayList<>(groups.values());
         sorted.sort(Comparator
                 .comparing((BomAccumulator item) -> item.component, String.CASE_INSENSITIVE_ORDER)
@@ -386,6 +497,20 @@ public final class GeneratorService {
         private BomBuild(List<BomItem> items, String note) {
             this.items = items;
             this.note = note == null ? "" : note;
+        }
+    }
+
+    private static final class BomSlot {
+        private final String componentHeader;
+        private final String makeHeader;
+        private final String modelHeader;
+        private final String quantityHeader;
+
+        private BomSlot(String componentHeader, String makeHeader, String modelHeader, String quantityHeader) {
+            this.componentHeader = componentHeader;
+            this.makeHeader = makeHeader;
+            this.modelHeader = modelHeader;
+            this.quantityHeader = quantityHeader;
         }
     }
 

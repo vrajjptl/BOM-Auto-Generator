@@ -113,7 +113,7 @@ public class TagGeneratorApp extends Application {
     public void start(Stage stage) {
         this.stage = stage;
         stage.initStyle(StageStyle.UNDECORATED);
-        stage.setTitle("TAG LIST AND BOM AUTO-GENERATOR");
+        stage.setTitle("AUTO-DOK");
         stage.setResizable(true);
         stage.setMinWidth(1100);
         stage.setMinHeight(720);
@@ -148,16 +148,13 @@ public class TagGeneratorApp extends Application {
         captionBar.getStyleClass().add("caption-bar");
         captionBar.setAlignment(Pos.CENTER_LEFT);
 
-        Label mark = new Label("TG");
+        Label mark = new Label("AD");
         mark.getStyleClass().add("brand-mark");
 
-        Label title = new Label("Tag List and BOM Auto-Generator");
+        Label title = new Label("AUTO-DOK");
         title.getStyleClass().add("app-title");
 
-        Label subtitle = new Label("Match P&ID ATTEXT to masters, then generate Tag List, BOM, DQ, IQ, OQ, FS and FAT");
-        subtitle.getStyleClass().add("app-subtitle");
-
-        VBox titles = new VBox(3, title, subtitle);
+        VBox titles = new VBox(3, title);
         titles.setAlignment(Pos.CENTER_LEFT);
 
         HBox brand = new HBox(14, mark, titles);
@@ -184,7 +181,7 @@ public class TagGeneratorApp extends Application {
         graphics.fillRoundRect(0, 0, 64, 64, 16, 16);
         graphics.setFill(Color.web("#36c4eb"));
         graphics.setFont(Font.font("Segoe UI", FontWeight.BOLD, 22));
-        graphics.fillText("TG", 14, 42);
+        graphics.fillText("AD", 14, 42);
         WritableImage icon = new WritableImage(64, 64);
         canvas.snapshot(null, icon);
         return icon;
@@ -277,7 +274,7 @@ public class TagGeneratorApp extends Application {
 
         Label noteIcon = new Label("i");
         noteIcon.getStyleClass().add("note-icon");
-        Label note = new Label("Required: Master Tag List + ATTEXT. Optional: Master BOM (Excel), Master DQ / OQ / FS / IQ / FAT (Excel or Word .docx). Word V3 masters keep their protocol layout; only tags present on the generated Tag List are kept. If Master BOM or Master DQ is not selected, that document is built from the Master Tag List.");
+        Label note = new Label("Required: Master Tag List + ATTEXT. Optional: Master BOM (Excel), Master DQ / OQ / FS / IQ / FAT (Excel or Word .docx). A Master BOM expands each ATTEXT tag into IO module, marshalling TB, barrier, field TB, field component and mounting lines. Word V3 masters keep their protocol layout; only tags present on the generated Tag List are kept. If Master BOM or Master DQ is not selected, that document is built from the Master Tag List.");
         note.getStyleClass().add("note");
         note.setWrapText(true);
         HBox.setHgrow(note, Priority.ALWAYS);
@@ -434,7 +431,7 @@ public class TagGeneratorApp extends Application {
         VBox.setVgrow(bomTable, Priority.ALWAYS);
 
         return tableSection(dashboard, "Component, Make and Model Summary",
-                "Quantity is grouped by Component, Make and Model. Values come from Master BOM when that file is selected; otherwise from the Master Tag List.",
+                "Master BOM rows expand into IO module, marshalling TB, barrier, field TB, field component and mounting lines, then group by Component, Make and Model. TB quantities use the count columns. The same rows are written on Export BOM.",
                 filter, bomTable);
     }
 
@@ -513,7 +510,7 @@ public class TagGeneratorApp extends Application {
     }
 
     private Label buildFooter() {
-        Label footer = new Label("Tag List and BOM Auto-Generator  •  Local desktop processing  •  Files remain on this device");
+        Label footer = new Label("AUTO-DOK  •  Local desktop processing  •  Files remain on this device");
         footer.getStyleClass().add("footer");
         footer.setMaxWidth(Double.MAX_VALUE);
         footer.setAlignment(Pos.CENTER);
