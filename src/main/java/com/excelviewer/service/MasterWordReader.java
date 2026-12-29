@@ -1,7 +1,9 @@
 package com.excelviewer.service;
 
 import com.excelviewer.model.QualificationRow;
+import org.apache.poi.xwpf.usermodel.IBodyElement;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.apache.poi.xwpf.usermodel.XWPFTableCell;
 import org.apache.poi.xwpf.usermodel.XWPFTableRow;
@@ -15,8 +17,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Reads DQ / OQ / FS Word masters (.docx).
- * Supports vertical Tag No. tables, tag-column tables, and rows that start with a P&amp;ID tag.
+ * Reads DQ / OQ / FS / IQ Word masters (.docx).
+ * Supports vertical Tag No. tables, tag-column tables, rows that start with a P&amp;ID tag,
+ * and IQ headings such as "Hot Water Tank (TA 05_07_02A)" followed by a Test Criteria table.
  */
 public final class MasterWordReader {
 
@@ -24,14 +27,90 @@ public final class MasterWordReader {
         try (FileInputStream input = new FileInputStream(file);
              XWPFDocument document = new XWPFDocument(input)) {
             Map<String, QualificationRow> master = new LinkedHashMap<>();
-            for (XWPFTable table : document.getTables()) {
-                parseTable(tableToGrid(table), master);
+            List<IBodyElement> elements = document.getBodyElements();
+            for (int i = 0; i < elements.size(); i++) {
+                IBodyElement element = elements.get(i);
+                if (element instanceof XWPFParagraph paragraph) {
+                    String heading = TextNormalizer.cellText(paragraph.getText());
+                    String tag = TextNormalizer.extractTag(heading);
+                    if (!tag.isEmpty() && i + 1 < elements.size() && elements.get(i + 1) instanceof XWPFTable table) {
+                        List<List<String>> grid = tableToGrid(table);
+                        if (isCriteriaTable(grid)) {
+                            parseHeadingTable(heading, tag, grid, master);
+                            i++;
+                        }
+                    }
+                    continue;
+                }
+                if (element instanceof XWPFTable table) {
+                    List<List<String>> grid = tableToGrid(table);
+                    if (isComponentList(grid)) {
+                        continue;
+                    }
+                    parseTable(grid, master);
+                }
             }
             if (master.isEmpty()) {
                 throw new IOException("No tag records were found in " + file.getName() + ".");
             }
             return master;
         }
+    }
+
+    static boolean isComponentList(List<List<String>> grid) {
+        if (grid == null || grid.isEmpty() || grid.get(0).isEmpty()) {
+            return false;
+        }
+        String first = TextNormalizer.normalizeKey(grid.get(0).get(0));
+        return first.equals("COMPONENT NAME");
+    }
+
+    static boolean isCriteriaTable(List<List<String>> grid) {
+        if (grid == null || grid.isEmpty()) {
+            return false;
+        }
+        boolean criteria = false;
+        boolean specification = false;
+        for (String cell : grid.get(0)) {
+            String key = TextNormalizer.normalizeKey(cell);
+            if (key.equals("TEST CRITERIA") || key.equals("TEST CRITERION")) {
+                criteria = true;
+            }
+            if (key.startsWith("SPECIFICATION")) {
+                specification = true;
+            }
+        }
+        return criteria && specification;
+    }
+
+    private static void parseHeadingTable(String heading, String tag, List<List<String>> grid,
+                                          Map<String, QualificationRow> master) {
+        List<String> headers = new ArrayList<>();
+        List<String> values = new ArrayList<>();
+        headers.add("Nomenclature");
+        values.add(nomenclatureFromHeading(heading, tag));
+        for (int row = 1; row < grid.size(); row++) {
+            List<String> cells = grid.get(row);
+            String header = cells.isEmpty() ? "" : TextNormalizer.cellText(cells.get(0));
+            if (header.isBlank() || TextNormalizer.normalizeKey(header).equals("TEST CRITERIA")) {
+                continue;
+            }
+            headers.add(header);
+            values.add(cells.size() > 1 ? TextNormalizer.cellText(cells.get(1)) : "");
+        }
+        putOrMerge(master, tag, headers, values);
+    }
+
+    static String nomenclatureFromHeading(String heading, String tag) {
+        String text = TextNormalizer.cellText(heading);
+        int open = text.lastIndexOf('(');
+        if (open > 0) {
+            return text.substring(0, open).trim();
+        }
+        if (tag != null && !tag.isBlank()) {
+            return text.replace(tag, "").trim();
+        }
+        return text;
     }
 
     static List<List<String>> tableToGrid(XWPFTable table) {
@@ -55,7 +134,7 @@ public final class MasterWordReader {
         }
         String first = grid.get(0).get(0);
         String second = grid.get(0).size() > 1 ? grid.get(0).get(1) : "";
-        if (TextNormalizer.looksLikeTagLabel(first) && !TextNormalizer.extractLeadingTag(second).isEmpty()) {
+        if (TextNormalizer.looksLikeTagLabel(first) && !TextNormalizer.extractTag(second).isEmpty()) {
             parseAttributeTable(grid, master);
             return;
         }
@@ -144,7 +223,7 @@ public final class MasterWordReader {
 
     private static String leadingTag(List<String> cells) {
         for (String cell : cells) {
-            String tag = TextNormalizer.extractLeadingTag(cell);
+            String tag = TextNormalizer.extractTag(cell);
             if (!tag.isEmpty()) {
                 return tag;
             }

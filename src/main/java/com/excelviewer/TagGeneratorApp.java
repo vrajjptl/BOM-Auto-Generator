@@ -1142,7 +1142,7 @@ public class TagGeneratorApp extends Application {
             });
             VBox.setVgrow(table, Priority.ALWAYS);
             panel = tableSection(dashboard, "Machine-specific " + type.title(),
-                    "Compared against the generated Tag List. Accepts Excel (column 0 = Tag) or the V3 Word master.",
+                    "Compared against the generated Tag List. Accepts Excel, a V3 Tag No. Word master, or an IQ Word master with the tag in the heading and Test Criteria / Specification columns.",
                     filter, table);
         }
 

@@ -18,7 +18,7 @@ import java.util.Map;
 
 /**
  * Reads IQ / OQ / FS / FAT / DQ masters.
- * Excel: column 0 is the tag. Word (.docx): tag tables from the V3 master format.
+ * Excel: column 0 is the tag. Word (.docx): V3 Tag No. tables or IQ heading plus Test Criteria tables.
  */
 public final class MasterQualificationReader {
 

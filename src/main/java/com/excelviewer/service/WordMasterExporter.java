@@ -33,9 +33,27 @@ public final class WordMasterExporter {
     }
 
     private static void filter(XWPFDocument document, Set<String> allowed) {
-        List<IBodyElement> elements = document.getBodyElements();
-        for (int i = elements.size() - 1; i >= 0; i--) {
+        for (int i = document.getBodyElements().size() - 1; i >= 0; i--) {
+            if (i >= document.getBodyElements().size()) {
+                continue;
+            }
             IBodyElement element = document.getBodyElements().get(i);
+            if (element instanceof XWPFParagraph paragraph) {
+                String tag = TextNormalizer.extractTag(paragraph.getText());
+                if (tag.isEmpty() || i + 1 >= document.getBodyElements().size()) {
+                    continue;
+                }
+                IBodyElement next = document.getBodyElements().get(i + 1);
+                if (!(next instanceof XWPFTable table)) {
+                    continue;
+                }
+                if (MasterWordReader.isCriteriaTable(MasterWordReader.tableToGrid(table))
+                        && !allowed.contains(TextNormalizer.normalizeKey(tag))) {
+                    document.removeBodyElement(i + 1);
+                    document.removeBodyElement(i);
+                }
+                continue;
+            }
             if (!(element instanceof XWPFTable table)) {
                 continue;
             }
@@ -45,8 +63,8 @@ public final class WordMasterExporter {
             }
             String first = grid.get(0).get(0);
             String second = grid.get(0).size() > 1 ? grid.get(0).get(1) : "";
-            if (TextNormalizer.looksLikeTagLabel(first) && !TextNormalizer.extractLeadingTag(second).isEmpty()) {
-                String key = TextNormalizer.normalizeKey(second);
+            if (TextNormalizer.looksLikeTagLabel(first) && !TextNormalizer.extractTag(second).isEmpty()) {
+                String key = TextNormalizer.normalizeKey(TextNormalizer.extractTag(second));
                 if (!allowed.contains(key)) {
                     String heading = grid.size() > 1 && !grid.get(1).isEmpty() ? grid.get(1).get(0) : "";
                     if (grid.size() > 1 && grid.get(1).size() > 1
@@ -56,12 +74,16 @@ public final class WordMasterExporter {
                     document.removeBodyElement(i);
                     if (heading != null && !heading.isBlank() && i > 0) {
                         IBodyElement previous = document.getBodyElements().get(i - 1);
-                        if (previous instanceof XWPFParagraph paragraph
-                                && heading.equalsIgnoreCase(paragraph.getText().trim())) {
+                        if (previous instanceof XWPFParagraph previousParagraph
+                                && heading.equalsIgnoreCase(previousParagraph.getText().trim())) {
                             document.removeBodyElement(i - 1);
                         }
                     }
                 }
+                continue;
+            }
+            if (MasterWordReader.isComponentList(grid)) {
+                removeUnmatchedComponentRows(table, allowed);
                 continue;
             }
             int tagColumn = findTagColumn(grid.get(0));
@@ -71,6 +93,19 @@ public final class WordMasterExporter {
             }
             if (embeddedTagCount(grid) >= 2) {
                 removeUnmatchedEmbeddedRows(table, allowed);
+            }
+        }
+    }
+
+    private static void removeUnmatchedComponentRows(XWPFTable table, Set<String> allowed) {
+        List<XWPFTableRow> rows = table.getRows();
+        for (int row = rows.size() - 1; row >= 1; row--) {
+            if (rows.get(row).getTableCells().isEmpty()) {
+                continue;
+            }
+            String tag = TextNormalizer.extractTag(rows.get(row).getCell(0).getText());
+            if (!tag.isEmpty() && !allowed.contains(TextNormalizer.normalizeKey(tag))) {
+                table.removeRow(row);
             }
         }
     }
@@ -95,7 +130,7 @@ public final class WordMasterExporter {
         for (int row = rows.size() - 1; row >= 1; row--) {
             String tag = "";
             for (int col = 0; col < rows.get(row).getTableCells().size(); col++) {
-                tag = TextNormalizer.extractLeadingTag(rows.get(row).getCell(col).getText());
+                tag = TextNormalizer.extractTag(rows.get(row).getCell(col).getText());
                 if (!tag.isEmpty()) {
                     break;
                 }
@@ -119,7 +154,7 @@ public final class WordMasterExporter {
         int count = 0;
         for (int row = 1; row < grid.size(); row++) {
             for (String cell : grid.get(row)) {
-                if (!TextNormalizer.extractLeadingTag(cell).isEmpty()) {
+                if (!TextNormalizer.extractTag(cell).isEmpty()) {
                     count++;
                     break;
                 }

@@ -443,7 +443,7 @@ public final class GeneratorService {
     private static QualificationDocument buildQualification(QualificationType type, List<TagRecord> tags, File file)
             throws IOException {
         Map<String, QualificationRow> master = new MasterQualificationReader().read(file);
-        List<String> headers = master.values().stream().findFirst().map(QualificationRow::headers).orElse(List.of());
+        List<String> headers = unionHeaders(master);
         Map<String, QualificationRow> unique = new LinkedHashMap<>();
         int matched = 0;
         int missing = 0;
@@ -462,13 +462,44 @@ public final class GeneratorService {
                 unique.put(key, new QualificationRow(record.generatedTag(), "MISSING", headers, blankValues(headers.size())));
             } else {
                 matched++;
-                unique.put(key, new QualificationRow(record.generatedTag(), "MATCHED", masterRow.headers(), masterRow.values()));
+                unique.put(key, new QualificationRow(record.generatedTag(), "MATCHED", headers, alignValues(headers, masterRow)));
             }
         }
 
         List<QualificationRow> rows = new ArrayList<>(unique.values());
         rows.sort(Comparator.comparing(QualificationRow::tag, String.CASE_INSENSITIVE_ORDER));
         return new QualificationDocument(type, headers, rows, matched, missing, true, null);
+    }
+
+    private static List<String> unionHeaders(Map<String, QualificationRow> master) {
+        List<String> headers = new ArrayList<>();
+        for (QualificationRow row : master.values()) {
+            for (String header : row.headers()) {
+                if (indexOfHeader(headers, header) < 0) {
+                    headers.add(header);
+                }
+            }
+        }
+        return headers;
+    }
+
+    private static List<String> alignValues(List<String> headers, QualificationRow row) {
+        List<String> values = new ArrayList<>(headers.size());
+        for (String header : headers) {
+            int index = indexOfHeader(row.headers(), header);
+            values.add(index < 0 ? "" : row.valueAt(index));
+        }
+        return values;
+    }
+
+    private static int indexOfHeader(List<String> headers, String header) {
+        String key = TextNormalizer.normalizeKey(header);
+        for (int i = 0; i < headers.size(); i++) {
+            if (TextNormalizer.normalizeKey(headers.get(i)).equals(key)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private static List<String> blankValues(int count) {

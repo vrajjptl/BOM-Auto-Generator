@@ -6,7 +6,8 @@ import java.util.regex.Pattern;
 
 public final class TextNormalizer {
 
-    private static final Pattern LEADING_TAG = Pattern.compile("^([A-Za-z]{1,8}\\s+\\d[\\d_]*)");
+    private static final Pattern LEADING_TAG = Pattern.compile("^([A-Za-z]{1,8}\\s+\\d[\\d_]*[A-Za-z]?)");
+    private static final Pattern PAREN_TAG = Pattern.compile("\\(([A-Za-z]{1,8}\\s+\\d[\\d_]*[A-Za-z]?)\\)");
 
     private TextNormalizer() {
     }
@@ -28,6 +29,19 @@ public final class TextNormalizer {
             return "";
         }
         Matcher matcher = LEADING_TAG.matcher(cleaned);
+        return matcher.find() ? cleanTag(matcher.group(1)) : "";
+    }
+
+    public static String extractTag(String value) {
+        String leading = extractLeadingTag(value);
+        if (!leading.isEmpty()) {
+            return leading;
+        }
+        String cleaned = cleanTag(value);
+        if (cleaned.isEmpty()) {
+            return "";
+        }
+        Matcher matcher = PAREN_TAG.matcher(cleaned);
         return matcher.find() ? cleanTag(matcher.group(1)) : "";
     }
 
